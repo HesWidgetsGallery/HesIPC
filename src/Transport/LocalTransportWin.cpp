@@ -505,49 +505,79 @@ Result<LocalConnection> LocalServer::accept(
             return std::unexpected(makeError(ErrorCode::Cancelled, "Server accept cancelled"));
         }
 
-        if (m_impl->pendingPipe == INVALID_HANDLE_VALUE)
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        while (true)
         {
-            DWORD err = 0;
-            m_impl->pendingPipe = createPipeInstance(
-                m_impl->pipeNameW,
-                false,
-                m_impl->options.restrictToCurrentUser ? m_impl->secAttrs.get() : nullptr,
-                err);
+            if (stopToken.stop_requested())
+            {
+                return std::unexpected(makeError(ErrorCode::Cancelled, "Server accept cancelled"));
+            }
+
             if (m_impl->pendingPipe == INVALID_HANDLE_VALUE)
             {
-                return std::unexpected(makeError(ErrorCode::IoError, "CreateNamedPipeW (accept) failed", err));
-            }
-        }
-
-        EventGuard ev;
-        if (ev.h == nullptr)
-        {
-            return std::unexpected(makeError(ErrorCode::IoError, "CreateEventW failed", GetLastError()));
-        }
-        OVERLAPPED ov{};
-        ov.hEvent = ev.h;
-
-        BOOL connected = ConnectNamedPipe(m_impl->pendingPipe, &ov);
-        if (!connected)
-        {
-            const DWORD err = GetLastError();
-            if (err == ERROR_PIPE_CONNECTED)
-            {
-                connected = TRUE;
-            }
-            else if (err == ERROR_IO_PENDING)
-            {
-                const auto deadline = std::chrono::steady_clock::now() + timeout;
-                DWORD dummy = 0;
-                if (auto wr = waitOverlapped(m_impl->pendingPipe, ov, dummy, deadline, stopToken); !wr)
+                DWORD err = 0;
+                m_impl->pendingPipe = createPipeInstance(
+                    m_impl->pipeNameW,
+                    false,
+                    m_impl->options.restrictToCurrentUser ? m_impl->secAttrs.get() : nullptr,
+                    err);
+                if (m_impl->pendingPipe == INVALID_HANDLE_VALUE)
                 {
-                    return std::unexpected(wr.error());
+                    return std::unexpected(makeError(ErrorCode::IoError, "CreateNamedPipeW (accept) failed", err));
                 }
-                connected = TRUE;
             }
-            else
+
+            EventGuard ev;
+            if (ev.h == nullptr)
             {
-                return std::unexpected(makeError(ErrorCode::IoError, "ConnectNamedPipe failed", err));
+                return std::unexpected(makeError(ErrorCode::IoError, "CreateEventW failed", GetLastError()));
+            }
+            OVERLAPPED ov{};
+            ov.hEvent = ev.h;
+
+            BOOL connected = ConnectNamedPipe(m_impl->pendingPipe, &ov);
+            if (!connected)
+            {
+                const DWORD err = GetLastError();
+                if (err == ERROR_PIPE_CONNECTED)
+                {
+                    connected = TRUE;
+                }
+                else if (err == ERROR_NO_DATA)
+                {
+                    // A client connected and closed before ConnectNamedPipe ran: recycle pipe & keep listening!
+                    CloseHandle(m_impl->pendingPipe);
+                    m_impl->pendingPipe = INVALID_HANDLE_VALUE;
+                    if (std::chrono::steady_clock::now() >= deadline)
+                    {
+                        return std::unexpected(makeError(ErrorCode::Timeout, "IPC accept timed out"));
+                    }
+                    continue;
+                }
+                else if (err == ERROR_IO_PENDING)
+                {
+                    DWORD dummy = 0;
+                    if (auto wr = waitOverlapped(m_impl->pendingPipe, ov, dummy, deadline, stopToken); !wr)
+                    {
+                        if (wr.error().code == ErrorCode::PeerDisconnected)
+                        {
+                            CloseHandle(m_impl->pendingPipe);
+                            m_impl->pendingPipe = INVALID_HANDLE_VALUE;
+                            continue;
+                        }
+                        return std::unexpected(wr.error());
+                    }
+                    connected = TRUE;
+                }
+                else
+                {
+                    return std::unexpected(makeError(ErrorCode::IoError, "ConnectNamedPipe failed", err));
+                }
+            }
+
+            if (connected)
+            {
+                break;
             }
         }
 

@@ -22,8 +22,7 @@ function(hes_ipc_stage_test_runtime target_name)
     endif()
 endfunction()
 
-function(hes_ipc_configure_test_target target_name)
-    target_link_libraries(${target_name} PRIVATE Hes::IPC GTest::gtest_main)
+function(hes_ipc_configure_common_exe target_name)
     target_compile_features(${target_name} PRIVATE cxx_std_23)
     set_target_properties(${target_name} PROPERTIES
         CXX_STANDARD 23
@@ -51,6 +50,16 @@ function(hes_ipc_configure_test_target target_name)
     hes_ipc_stage_test_runtime(${target_name})
 endfunction()
 
+function(hes_ipc_configure_test_target target_name)
+    target_link_libraries(${target_name} PRIVATE Hes::IPC GTest::gtest_main)
+    hes_ipc_configure_common_exe(${target_name})
+endfunction()
+
+# Standalone child process helper for genuine cross-process Sync/RPC/PeerIdentity tests
+add_executable(hes_ipc_test_helper HesIPCHelperProc.cpp)
+target_link_libraries(hes_ipc_test_helper PRIVATE Hes::IPC)
+hes_ipc_configure_common_exe(hes_ipc_test_helper)
+
 add_executable(hes_ipc_header_purity_test PublicHeaderPurityTest.cpp)
 hes_ipc_configure_test_target(hes_ipc_header_purity_test)
 add_test(NAME HesIPC.PublicHeaderPurity COMMAND hes_ipc_header_purity_test)
@@ -58,3 +67,11 @@ add_test(NAME HesIPC.PublicHeaderPurity COMMAND hes_ipc_header_purity_test)
 add_executable(hes_ipc_unit_tests HesIPCTest.cpp)
 hes_ipc_configure_test_target(hes_ipc_unit_tests)
 add_test(NAME HesIPC.UnitTests COMMAND hes_ipc_unit_tests)
+
+add_executable(hes_ipc_stress_fuzz_tests HesIPCStressFuzzTest.cpp)
+hes_ipc_configure_test_target(hes_ipc_stress_fuzz_tests)
+add_dependencies(hes_ipc_stress_fuzz_tests hes_ipc_test_helper)
+target_compile_definitions(hes_ipc_stress_fuzz_tests PRIVATE
+    HES_IPC_TEST_HELPER_EXE_PATH="$<TARGET_FILE:hes_ipc_test_helper>"
+)
+add_test(NAME HesIPC.StressAndFuzz COMMAND hes_ipc_stress_fuzz_tests)

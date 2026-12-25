@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(HesIPC
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "HesOrg Cross-Platform C++23 Local IPC, Single-Instance Sync, Anti-Reuse Process Watch & Lock Diagnostics Library (Zero Qt)"
     LANGUAGES CXX
 )

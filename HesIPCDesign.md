@@ -1,4 +1,4 @@
-# HesIPC Architecture & Design Specification (`v0.1.0`)
+# HesIPC Architecture & Design Specification (`v1.0.0`)
 
 > **Positioning**: HesOrg Layer-0 standalone cross-platform C++23 local IPC, cross-process synchronization, anti-PID-reuse process watching, and file-lock diagnostics library.  
 > **Zero Qt / Zero Boost / Zero HesOrg external dependencies** — reusable by `HesUpdater`, `HesWidgetsGallery`, CLI tools, daemons, and installers without pulling GUI or network stacks.
@@ -83,6 +83,8 @@
 
 ---
 
-## 4. Relationship to `HesIPCDesignDraf.md`
+## 4. ABI Stability & Release Guarantee (`v1.0.0` Frozen)
 
-This specification consolidates and refines the initial exploration in [HesIPCDesignDraf.md](file:///D:/codespace/QtProject/HesWidgetsGallery/HesWidgetsGallery/HesIPC/HesIPCDesignDraf.md) into the implemented `v0.1.0` architecture aligned with `HesDelta v1.0.0` engineering standards.
+- **Same-Toolchain C++23 ABI Freeze (`SOVERSION = 1`)**: Public symbols under `Hes::IPC::*` and the `HES_IPC_FEATURE_SET_HASH` link-time ABI gate are frozen for the `1.x` series within matching C++23 compiler/standard-library toolchains.
+- **Zero Third-Party Symbol Leakage**: Exported symbols are strictly whitelisted to `Hes::IPC::*` and `hes_ipc_abi_features_0x*` (verified on Windows `dumpbin /EXPORTS`, Linux `nm -D`, and macOS `nm -gU`).
+- **Relationship to Draft**: Consolidates and refines [HesIPCDesignDraf.md](file:///D:/codespace/QtProject/HesWidgetsGallery/HesWidgetsGallery/HesIPC/HesIPCDesignDraf.md) into the production `v1.0.0` architecture aligned with `HesDelta v1.0.0`.

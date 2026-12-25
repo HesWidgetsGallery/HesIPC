@@ -545,7 +545,7 @@ Result<LocalConnection> LocalServer::accept(
                 return LocalConnection(std::move(connImpl));
             }
 
-            if (errno == EINTR) continue;
+            if (errno == EINTR || errno == ECONNABORTED || errno == EPROTO) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK)
             {
                 if (auto wr = waitFd(m_impl->listenFd, POLLIN, deadline, stopToken); !wr)

@@ -2,6 +2,25 @@
 
 All notable changes to **HesIPC** are documented in this file.
 
+## [1.0.0] - 2026-12-25
+
+Production **`v1.0.0`** release freezing the same-toolchain C++23 ABI (`SOVERSION = 1`) after full 3-platform CI verification (Windows MSVC, Linux GCC 14 + ASan/UBSan/LSan, macOS AppleClang) and real-world integration in `HesUpdater v0.4.0`.
+
+### Added
+- **Cross-Process & Stress/Fuzz Hardening Suite (`tests/HesIPCStressFuzzTest.cpp`, `tests/HesIPCHelperProc.cpp`)**:
+  - Added standalone cross-process test helper (`hes_ipc_test_helper`) verifying genuine OS-level cross-process behavior:
+    - Real cross-process `NamedMutex` contention (`AlreadyLocked` → blocking `acquire()` handoff) and abrupt child process crash recovery (`TerminateProcess` → Windows `WAIT_ABANDONED` / `_exit` → POSIX kernel `flock` release).
+    - Real cross-process `SingleInstanceGuard` secondary CLI argument forwarding with kernel-verified child PID and executable image path.
+    - Real cross-process `RpcServer` kernel `PeerIdentity` verification (`processId`, `processCreateTime100ns`, `userPrincipal`, `executablePath`).
+  - Added 200-case `FrameCodec` & JSON-RPC parser adversarial/random fuzz suite (boundary lengths, `UINT32_MAX`, malformed JSON, nested arrays, type confusion, embedded NUL bytes).
+  - Added `RpcServer` malformed-wire & abrupt-disconnect resilience tests plus 16-thread / 256-request high-concurrency RPC stress tests.
+- **Production ABI Freeze (`SOVERSION = 1`)**:
+  - Bumped library version to `1.0.0` (`SOVERSION = 1`) with frozen same-toolchain C++23 API/ABI and 64-bit `HES_IPC_FEATURE_SET_HASH` link-time gate.
+
+### Fixed
+- **Abrupt Pre-Accept Client Disconnect Hardening (`LocalTransportWin.cpp`, `LocalTransportPosix.cpp`)**:
+  - Handled Windows `ERROR_NO_DATA` / `PeerDisconnected` during `ConnectNamedPipe` (when a client connects and closes before `accept()` completes) by recycling the pipe instance cleanly instead of aborting the server loop, and ignored transient POSIX `ECONNABORTED` / `EPROTO` in `accept()`.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

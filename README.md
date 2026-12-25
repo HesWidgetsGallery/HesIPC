@@ -1,6 +1,8 @@
-# HesIPC
+# HesIPC (`v1.0.0`)
 
-**HesIPC** is a standalone, zero-Qt, zero-Boost, C++23 cross-platform local IPC & process coordination foundation library for HesOrg applications (`HesUpdater`, `HesWidgetsGallery`, CLI tools, and background services).
+**HesIPC** is a production-grade, standalone, zero-Qt, zero-Boost, C++23 cross-platform local IPC & process coordination foundation library (`SOVERSION = 1`, same-toolchain C++23 ABI frozen) for HesOrg applications (`HesUpdater`, `HesWidgetsGallery`, CLI tools, and background services).
+
+> **Verified across Windows MSVC, Linux GCC 14 (ASan + UBSan + LSan), and macOS AppleClang** — 0 third-party symbol leaks, 0 public OS/JSON header leaks, compile-time feature trimming guarded by 64-bit `HES_IPC_FEATURE_SET_HASH`.
 
 ## Key Capabilities
 

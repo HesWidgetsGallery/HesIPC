@@ -72,7 +72,7 @@ std::string stringFromBytes(std::span<const std::byte> data)
 
 TEST(CoreAndFrameTest, VersionAndFeatureHashGate)
 {
-    EXPECT_EQ(Hes::IPC::versionString(), "0.1.0");
+    EXPECT_EQ(Hes::IPC::versionString(), "1.0.0");
     EXPECT_NE(Hes::IPC::featureSetHash(), 0ULL);
     EXPECT_EQ(Hes::IPC::featureSetHash(), static_cast<std::uint64_t>(HES_IPC_FEATURE_SET_HASH));
     EXPECT_EQ(Hes::IPC::errorCodeName(Hes::IPC::ErrorCode::EndpointInUse), "EndpointInUse");

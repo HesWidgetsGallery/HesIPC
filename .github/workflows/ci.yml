@@ -79,7 +79,7 @@ jobs:
               if (!self) return 1;
               std::cout << "Consumed HesIPC v" << Hes::IPC::versionString()
                         << " pid=" << self->token.pid << "\n";
-              return (Hes::IPC::versionMajor() == 0 && Hes::IPC::versionMinor() == 1) ? 0 : 1;
+              return (Hes::IPC::versionMajor() == 1 && Hes::IPC::versionMinor() == 0) ? 0 : 1;
           }
           '@ | Set-Content -Path consumer/main.cpp -Encoding UTF8
 
@@ -241,7 +241,7 @@ jobs:
               if (!self) return 1;
               std::cout << "Consumed HesIPC v" << Hes::IPC::versionString()
                         << " pid=" << self->token.pid << "\n";
-              return (Hes::IPC::versionMajor() == 0 && Hes::IPC::versionMinor() == 1) ? 0 : 1;
+              return (Hes::IPC::versionMajor() == 1 && Hes::IPC::versionMinor() == 0) ? 0 : 1;
           }
           EOF
           cmake -S consumer -B build-consumer -G Ninja -DCMAKE_PREFIX_PATH="${PREFIX}"
@@ -350,7 +350,7 @@ jobs:
               if (!self) return 1;
               std::cout << "Consumed HesIPC v" << Hes::IPC::versionString()
                         << " pid=" << self->token.pid << "\n";
-              return (Hes::IPC::versionMajor() == 0 && Hes::IPC::versionMinor() == 1) ? 0 : 1;
+              return (Hes::IPC::versionMajor() == 1 && Hes::IPC::versionMinor() == 0) ? 0 : 1;
           }
           EOF
           cmake -S consumer -B build-consumer -G Ninja -DCMAKE_PREFIX_PATH="${PREFIX}"
