@@ -1,0 +1,31 @@
+@PACKAGE_INIT@
+
+set(HES_IPC_HAS_RPC         @HES_IPC_HAS_RPC@)
+set(HES_IPC_HAS_SYNC        @HES_IPC_HAS_SYNC@)
+set(HES_IPC_HAS_PROCESS     @HES_IPC_HAS_PROCESS@)
+set(HES_IPC_HAS_DIAGNOSTICS @HES_IPC_HAS_DIAGNOSTICS@)
+set(HES_IPC_FEATURE_SET_HASH "@HES_IPC_FEATURE_SET_HASH@")
+
+set(_hes_ipc_known_components Transport Rpc Sync Process Diagnostics)
+set(_hes_ipc_Transport_FOUND   1)
+set(_hes_ipc_Rpc_FOUND         ${HES_IPC_HAS_RPC})
+set(_hes_ipc_Sync_FOUND        ${HES_IPC_HAS_SYNC})
+set(_hes_ipc_Process_FOUND     ${HES_IPC_HAS_PROCESS})
+set(_hes_ipc_Diagnostics_FOUND ${HES_IPC_HAS_DIAGNOSTICS})
+
+foreach(_comp IN LISTS HesIPC_FIND_COMPONENTS)
+    list(FIND _hes_ipc_known_components "${_comp}" _idx)
+    if(_idx EQUAL -1)
+        set(HesIPC_FOUND FALSE)
+        set(HesIPC_NOT_FOUND_MESSAGE "Unknown HesIPC component '${_comp}'")
+    else()
+        set(HesIPC_${_comp}_FOUND ${_hes_ipc_${_comp}_FOUND})
+        if(HesIPC_FIND_REQUIRED_${_comp} AND NOT HesIPC_${_comp}_FOUND)
+            set(HesIPC_FOUND FALSE)
+            set(HesIPC_NOT_FOUND_MESSAGE "Required HesIPC component '${_comp}' was disabled at build time.")
+        endif()
+    endif()
+endforeach()
+
+include("${CMAKE_CURRENT_LIST_DIR}/HesIPCTargets.cmake")
+check_required_components(HesIPC)

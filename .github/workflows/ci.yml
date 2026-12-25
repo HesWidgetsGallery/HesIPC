@@ -1,0 +1,372 @@
+name: HesIPC CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-msvc:
+    name: Windows MSVC (${{ matrix.mode }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ full-shared-and-install, slim-transport-only, static, asan ]
+
+    steps:
+      - name: Checkout HesIPC
+        uses: actions/checkout@v4
+
+      - name: Configure, Build, Test, Symbol Hygiene & Install Consumer (full-shared-and-install)
+        if: matrix.mode == 'full-shared-and-install'
+        shell: pwsh
+        run: |
+          $prefix = Join-Path (Get-Location) "install-prefix"
+          cmake -S . -B build/ci-full -A x64 `
+            -DCMAKE_INSTALL_PREFIX="$prefix" `
+            -DBUILD_SHARED_LIBS=ON `
+            -DHES_IPC_WITH_RPC=ON `
+            -DHES_IPC_WITH_SYNC=ON `
+            -DHES_IPC_WITH_PROCESS=ON `
+            -DHES_IPC_WITH_DIAGNOSTICS=ON `
+            -DHES_IPC_BUILD_TESTS=ON `
+            -DHES_IPC_INSTALL=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/ci-full --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/ci-full -C RelWithDebInfo --output-on-failure --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Strict whitelist DLL export hygiene check
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Filter "dumpbin.exe" -Recurse | Where-Object { $_.FullName -match "Hostx64\\x64\\dumpbin\.exe$" } | Select-Object -First 1
+          $exports = & $dumpbin.FullName /EXPORTS build\ci-full\RelWithDebInfo\HesIPC.dll
+          $symLines = $exports | Select-String -Pattern "^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\S+)"
+          $unauthorized = $symLines | Where-Object { $_.Line -notmatch "IPC@Hes@@|hes_ipc_abi_features_0x" }
+          Write-Host "Full HesIPC.dll exports: $($symLines.Count), unauthorized: $($unauthorized.Count)"
+          if ($symLines.Count -eq 0 -or $unauthorized.Count -gt 0) {
+            $unauthorized | ForEach-Object { Write-Error "Unauthorized export: $_" }
+            exit 1
+          }
+
+          cmake --install build/ci-full --config RelWithDebInfo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Downstream find_package(HesIPC CONFIG REQUIRED COMPONENTS ...) consumer test
+          New-Item -ItemType Directory -Force -Path consumer | Out-Null
+          @'
+          cmake_minimum_required(VERSION 3.21)
+          project(HesIPCConsumer LANGUAGES CXX)
+          find_package(HesIPC CONFIG REQUIRED COMPONENTS Transport Rpc Sync Process Diagnostics)
+          add_executable(consumer main.cpp)
+          target_link_libraries(consumer PRIVATE Hes::IPC)
+          '@ | Set-Content -Path consumer/CMakeLists.txt -Encoding UTF8
+
+          @'
+          #include <Hes/IPC/IPC.h>
+          #include <iostream>
+          int main() {
+              Hes::IPC::Detail::requireMatchingFeatureSetSymbol();
+              auto self = Hes::IPC::Process::ProcessWatcher::currentProcessIdentity();
+              if (!self) return 1;
+              std::cout << "Consumed HesIPC v" << Hes::IPC::versionString()
+                        << " pid=" << self->token.pid << "\n";
+              return (Hes::IPC::versionMajor() == 0 && Hes::IPC::versionMinor() == 1) ? 0 : 1;
+          }
+          '@ | Set-Content -Path consumer/main.cpp -Encoding UTF8
+
+          cmake -S consumer -B build-consumer -A x64 -DCMAKE_PREFIX_PATH="$prefix"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-consumer --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "$prefix\bin\HesIPC.dll" "build-consumer\RelWithDebInfo\"
+          .\build-consumer\RelWithDebInfo\consumer.exe
+          exit $LASTEXITCODE
+
+      - name: Configure, Build, Test & Symbol Hygiene (slim-transport-only)
+        if: matrix.mode == 'slim-transport-only'
+        shell: pwsh
+        run: |
+          cmake -S . -B build/ci-slim -A x64 `
+            -DBUILD_SHARED_LIBS=ON `
+            -DHES_IPC_WITH_RPC=OFF `
+            -DHES_IPC_WITH_SYNC=OFF `
+            -DHES_IPC_WITH_PROCESS=OFF `
+            -DHES_IPC_WITH_DIAGNOSTICS=OFF `
+            -DHES_IPC_BUILD_TESTS=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/ci-slim --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/ci-slim -C RelWithDebInfo --output-on-failure --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Filter "dumpbin.exe" -Recurse | Where-Object { $_.FullName -match "Hostx64\\x64\\dumpbin\.exe$" } | Select-Object -First 1
+          $exports = & $dumpbin.FullName /EXPORTS build\ci-slim\RelWithDebInfo\HesIPC.dll
+          $symLines = $exports | Select-String -Pattern "^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\S+)"
+          $unauthorized = $symLines | Where-Object { $_.Line -notmatch "IPC@Hes@@|hes_ipc_abi_features_0x" }
+          Write-Host "Slim HesIPC.dll exports: $($symLines.Count), unauthorized: $($unauthorized.Count)"
+          if ($symLines.Count -eq 0 -or $unauthorized.Count -gt 0) {
+            $unauthorized | ForEach-Object { Write-Error "Unauthorized export: $_" }
+            exit 1
+          }
+
+      - name: Configure, Build & Test (static)
+        if: matrix.mode == 'static'
+        shell: pwsh
+        run: |
+          cmake -S . -B build/ci-static -A x64 `
+            -DBUILD_SHARED_LIBS=OFF `
+            -DHES_IPC_WITH_RPC=ON `
+            -DHES_IPC_WITH_SYNC=ON `
+            -DHES_IPC_WITH_PROCESS=ON `
+            -DHES_IPC_WITH_DIAGNOSTICS=ON `
+            -DHES_IPC_BUILD_TESTS=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/ci-static --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/ci-static -C RelWithDebInfo --output-on-failure --verbose
+          exit $LASTEXITCODE
+
+      - name: Configure, Build & Test (MSVC ASan)
+        if: matrix.mode == 'asan'
+        shell: pwsh
+        run: |
+          cmake -S . -B build/ci-asan -A x64 `
+            -DBUILD_SHARED_LIBS=ON `
+            -DHES_IPC_WITH_RPC=ON `
+            -DHES_IPC_WITH_SYNC=ON `
+            -DHES_IPC_WITH_PROCESS=ON `
+            -DHES_IPC_WITH_DIAGNOSTICS=ON `
+            -DHES_IPC_BUILD_TESTS=ON `
+            -DHES_IPC_ENABLE_SANITIZERS=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/ci-asan --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ASAN_OPTIONS = "windows_hook_legacy_allocators=0"
+          ctest --test-dir build/ci-asan -C RelWithDebInfo --output-on-failure --verbose --timeout 120
+          exit $LASTEXITCODE
+
+  linux-ninja:
+    name: Linux (${{ matrix.compiler }} / ${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc-14
+            cc: gcc-14
+            cxx: g++-14
+            mode: full-shared-and-install
+          - compiler: gcc-14
+            cc: gcc-14
+            cxx: g++-14
+            mode: slim-transport-only
+          - compiler: gcc-14
+            cc: gcc-14
+            cxx: g++-14
+            mode: asan-ubsan-lsan
+
+    steps:
+      - name: Install toolchain
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 ninja-build cmake ${{ matrix.cc }} ${{ matrix.cxx }}
+
+      - name: Checkout HesIPC
+        uses: actions/checkout@v4
+
+      - name: Full Shared + POSIX UDS/flock/proc Tests + Symbol Hygiene + Install Consumer
+        if: matrix.mode == 'full-shared-and-install'
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          PREFIX="$(pwd)/install-prefix"
+          cmake -S . -B build/ci-full -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
+            -DBUILD_SHARED_LIBS=ON \
+            -DHES_IPC_WITH_RPC=ON \
+            -DHES_IPC_WITH_SYNC=ON \
+            -DHES_IPC_WITH_PROCESS=ON \
+            -DHES_IPC_WITH_DIAGNOSTICS=ON \
+            -DHES_IPC_BUILD_TESTS=ON \
+            -DHES_IPC_INSTALL=ON
+          cmake --build build/ci-full --parallel
+          ctest --test-dir build/ci-full --output-on-failure --verbose
+
+          # Verify zero leaked nlohmann/json or unauthorized symbols in libHesIPC.so
+          echo "=== Checking libHesIPC.so dynamic exports ==="
+          LEAKED=$(nm -D --defined-only build/ci-full/libHesIPC.so | awk '{print $3}' | grep -E 'nlohmann' || true)
+          if [ -n "${LEAKED}" ]; then
+            echo "ERROR: Leaked nlohmann symbols detected:"
+            echo "${LEAKED}"
+            exit 1
+          fi
+          ABI_SYM=$(nm -D --defined-only build/ci-full/libHesIPC.so | awk '{print $3}' | grep -E '^hes_ipc_abi_features_0x[0-9a-f]{16}$' || true)
+          if [ -z "${ABI_SYM}" ]; then
+            echo "ERROR: Missing hes_ipc_abi_features ABI gate symbol!"
+            exit 1
+          fi
+          echo "PASS: 0 leaked nlohmann symbols, ABI gate=${ABI_SYM}"
+
+          cmake --install build/ci-full
+
+          # Downstream find_package(HesIPC CONFIG REQUIRED COMPONENTS ...) consumer test
+          mkdir -p consumer
+          cat <<'EOF' > consumer/CMakeLists.txt
+          cmake_minimum_required(VERSION 3.21)
+          project(HesIPCConsumer LANGUAGES CXX)
+          find_package(HesIPC CONFIG REQUIRED COMPONENTS Transport Rpc Sync Process Diagnostics)
+          add_executable(consumer main.cpp)
+          target_link_libraries(consumer PRIVATE Hes::IPC)
+          EOF
+          cat <<'EOF' > consumer/main.cpp
+          #include <Hes/IPC/IPC.h>
+          #include <iostream>
+          int main() {
+              Hes::IPC::Detail::requireMatchingFeatureSetSymbol();
+              auto self = Hes::IPC::Process::ProcessWatcher::currentProcessIdentity();
+              if (!self) return 1;
+              std::cout << "Consumed HesIPC v" << Hes::IPC::versionString()
+                        << " pid=" << self->token.pid << "\n";
+              return (Hes::IPC::versionMajor() == 0 && Hes::IPC::versionMinor() == 1) ? 0 : 1;
+          }
+          EOF
+          cmake -S consumer -B build-consumer -G Ninja -DCMAKE_PREFIX_PATH="${PREFIX}"
+          cmake --build build-consumer --parallel
+          LD_LIBRARY_PATH="${PREFIX}/lib:${PREFIX}/lib64:${LD_LIBRARY_PATH:-}" ./build-consumer/consumer
+
+      - name: Slim Transport-Only Build, Test & Symbol Hygiene
+        if: matrix.mode == 'slim-transport-only'
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake -S . -B build/ci-slim -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_SHARED_LIBS=ON \
+            -DHES_IPC_WITH_RPC=OFF \
+            -DHES_IPC_WITH_SYNC=OFF \
+            -DHES_IPC_WITH_PROCESS=OFF \
+            -DHES_IPC_WITH_DIAGNOSTICS=OFF \
+            -DHES_IPC_BUILD_TESTS=ON
+          cmake --build build/ci-slim --parallel
+          ctest --test-dir build/ci-slim --output-on-failure --verbose
+          ls -lh build/ci-slim/libHesIPC.so*
+          LEAKED=$(nm -D --defined-only build/ci-slim/libHesIPC.so | awk '{print $3}' | grep -E 'nlohmann' || true)
+          if [ -n "${LEAKED}" ]; then
+            echo "ERROR: Leaked nlohmann symbols detected in slim libHesIPC.so:"
+            echo "${LEAKED}"
+            exit 1
+          fi
+
+      - name: GCC 14 ASan + UBSan + LSan Full Verification
+        if: matrix.mode == 'asan-ubsan-lsan'
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake -S . -B build/ci-asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_SHARED_LIBS=ON \
+            -DHES_IPC_WITH_RPC=ON \
+            -DHES_IPC_WITH_SYNC=ON \
+            -DHES_IPC_WITH_PROCESS=ON \
+            -DHES_IPC_WITH_DIAGNOSTICS=ON \
+            -DHES_IPC_BUILD_TESTS=ON \
+            -DHES_IPC_ENABLE_SANITIZERS=ON
+          cmake --build build/ci-asan --parallel
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            ctest --test-dir build/ci-asan --output-on-failure --verbose --timeout 180
+
+  macos-clang:
+    name: macOS AppleClang (full-shared + slim + install)
+    runs-on: macos-15
+
+    steps:
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Checkout HesIPC
+        uses: actions/checkout@v4
+
+      - name: Build, Test (UDS + LOCAL_PEERPID + proc_pidinfo + flock), Symbol Hygiene & Install Consumer
+        run: |
+          PREFIX="$(pwd)/install-prefix"
+          cmake -S . -B build/ci-full -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
+            -DBUILD_SHARED_LIBS=ON \
+            -DHES_IPC_WITH_RPC=ON \
+            -DHES_IPC_WITH_SYNC=ON \
+            -DHES_IPC_WITH_PROCESS=ON \
+            -DHES_IPC_WITH_DIAGNOSTICS=ON \
+            -DHES_IPC_BUILD_TESTS=ON \
+            -DHES_IPC_INSTALL=ON
+          cmake --build build/ci-full --parallel
+          ctest --test-dir build/ci-full --output-on-failure --verbose
+
+          LEAKED=$(nm -gU build/ci-full/libHesIPC.dylib | awk '{print $3}' | grep -E 'nlohmann' || true)
+          if [ -n "${LEAKED}" ]; then
+            echo "ERROR: Leaked nlohmann symbols detected in libHesIPC.dylib:"
+            echo "${LEAKED}"
+            exit 1
+          fi
+          ABI_SYM=$(nm -gU build/ci-full/libHesIPC.dylib | awk '{print $3}' | grep -E '^_?hes_ipc_abi_features_0x[0-9a-f]{16}$' || true)
+          if [ -z "${ABI_SYM}" ]; then
+            echo "ERROR: Missing hes_ipc_abi_features ABI gate symbol in libHesIPC.dylib!"
+            exit 1
+          fi
+          echo "PASS: 0 leaked nlohmann symbols, ABI gate=${ABI_SYM}"
+
+          cmake --install build/ci-full
+
+          mkdir -p consumer
+          cat <<'EOF' > consumer/CMakeLists.txt
+          cmake_minimum_required(VERSION 3.21)
+          project(HesIPCConsumer LANGUAGES CXX)
+          find_package(HesIPC CONFIG REQUIRED COMPONENTS Transport Rpc Sync Process Diagnostics)
+          add_executable(consumer main.cpp)
+          target_link_libraries(consumer PRIVATE Hes::IPC)
+          EOF
+          cat <<'EOF' > consumer/main.cpp
+          #include <Hes/IPC/IPC.h>
+          #include <iostream>
+          int main() {
+              Hes::IPC::Detail::requireMatchingFeatureSetSymbol();
+              auto self = Hes::IPC::Process::ProcessWatcher::currentProcessIdentity();
+              if (!self) return 1;
+              std::cout << "Consumed HesIPC v" << Hes::IPC::versionString()
+                        << " pid=" << self->token.pid << "\n";
+              return (Hes::IPC::versionMajor() == 0 && Hes::IPC::versionMinor() == 1) ? 0 : 1;
+          }
+          EOF
+          cmake -S consumer -B build-consumer -G Ninja -DCMAKE_PREFIX_PATH="${PREFIX}"
+          cmake --build build-consumer --parallel
+          DYLD_LIBRARY_PATH="${PREFIX}/lib:${DYLD_LIBRARY_PATH:-}" ./build-consumer/consumer
+
+      - name: Build & Test (slim-transport-only)
+        run: |
+          cmake -S . -B build/ci-slim -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_SHARED_LIBS=ON \
+            -DHES_IPC_WITH_RPC=OFF \
+            -DHES_IPC_WITH_SYNC=OFF \
+            -DHES_IPC_WITH_PROCESS=OFF \
+            -DHES_IPC_WITH_DIAGNOSTICS=OFF \
+            -DHES_IPC_BUILD_TESTS=ON
+          cmake --build build/ci-slim --parallel
+          ctest --test-dir build/ci-slim --output-on-failure --verbose
+          ls -lh build/ci-slim/libHesIPC*.dylib

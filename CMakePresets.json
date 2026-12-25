@@ -1,0 +1,92 @@
+{
+    "version": 8,
+    "configurePresets": [
+        {
+            "name": "msvc-x64-base",
+            "hidden": true,
+            "generator": "Visual Studio 18 2026",
+            "toolset": "host=x64",
+            "architecture": "x64",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_CXX_STANDARD": "23",
+                "CMAKE_CONFIGURATION_TYPES": "RelWithDebInfo;Release",
+                "BUILD_SHARED_LIBS": "ON"
+            }
+        },
+        {
+            "name": "dev-msvc",
+            "displayName": "HesIPC Dev Full (Transport + RPC + Sync + Process + Diagnostics + Tests)",
+            "inherits": "msvc-x64-base",
+            "binaryDir": "${sourceDir}/build/dev-msvc",
+            "cacheVariables": {
+                "HES_IPC_WITH_RPC": "ON",
+                "HES_IPC_WITH_SYNC": "ON",
+                "HES_IPC_WITH_PROCESS": "ON",
+                "HES_IPC_WITH_DIAGNOSTICS": "ON",
+                "HES_IPC_BUILD_TESTS": "ON"
+            }
+        },
+        {
+            "name": "dev-msvc-asan",
+            "displayName": "HesIPC Dev Full + AddressSanitizer",
+            "inherits": "dev-msvc",
+            "binaryDir": "${sourceDir}/build/dev-msvc-asan",
+            "cacheVariables": {
+                "HES_IPC_ENABLE_SANITIZERS": "ON"
+            }
+        },
+        {
+            "name": "slim-transport-msvc",
+            "displayName": "HesIPC Slim (Transport-Only, RPC/Sync/Process/Diag OFF)",
+            "inherits": "msvc-x64-base",
+            "binaryDir": "${sourceDir}/build/slim-transport-msvc",
+            "cacheVariables": {
+                "HES_IPC_WITH_RPC": "OFF",
+                "HES_IPC_WITH_SYNC": "OFF",
+                "HES_IPC_WITH_PROCESS": "OFF",
+                "HES_IPC_WITH_DIAGNOSTICS": "OFF",
+                "HES_IPC_BUILD_TESTS": "OFF"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "dev-msvc-relwithdebinfo",
+            "configurePreset": "dev-msvc",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "dev-msvc-asan-relwithdebinfo",
+            "configurePreset": "dev-msvc-asan",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "slim-transport-relwithdebinfo",
+            "configurePreset": "slim-transport-msvc",
+            "configuration": "RelWithDebInfo"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "dev-msvc-relwithdebinfo",
+            "configurePreset": "dev-msvc",
+            "configuration": "RelWithDebInfo",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "dev-msvc-asan-relwithdebinfo",
+            "configurePreset": "dev-msvc-asan",
+            "configuration": "RelWithDebInfo",
+            "output": {
+                "outputOnFailure": true
+            }
+        }
+    ]
+}
